@@ -11,59 +11,54 @@ pre { background: #f5f5f5; padding: 10px; overflow-x: auto; white-space: pre; fo
 @media print { body { margin: 0; max-width: none; padding: 0; } }
 </style></head>
 <body>
-<h1>Projekat 3: Predikcija ograničenja brzine i tipa puta za Novi Pazar</h1>
+<h1>Projekat 3: Predikcija podloge puta (asfalt ili makadam) za Sandžak</h1>
 <p>Sistemi za obradu i analizu velikih podataka, 2025/26. Predlog dizajna, 9. decembar 2026.</p>
 <p>Student: Džemil Dupljak</p>
 <h2>1. Cilj</h2>
-<p>Pomoću Apache Spark MLlib trenirati, validirati i testirati Random Forest (RF) i Gradient-Boosted Trees (GBT) modele nad podacima o putevima Srbije, a zatim ih primeniti na Novi Pazar, koji se ne koristi u treniranju.</p>
+<p>Pomoću Apache Spark MLlib trenirati, validirati i testirati Random Forest (RF) i Gradient-Boosted Trees (GBT) modele koji predviđaju da li je put asfaltiran ili nije, na osnovu OpenStreetMap podataka Srbije i Crne Gore. Modeli se zatim primenjuju na region Sandžaka, koji se ne koristi u treniranju.</p>
 <table><tr><th>Zadatak</th><th>Vrsta</th><th>Ciljna promenljiva</th></tr>
-<tr><td>Ograničenje brzine</td><td>regresija</td><td><code>maxspeed</code> (km/h)</td></tr>
-<tr><td>Tip puta</td><td>binarna klasifikacija</td><td>glavni ili lokalni put</td></tr>
+<tr><td>Podloga puta</td><td>binarna klasifikacija</td><td><code>paved</code> (asfalt, beton, kocka) ili <code>unpaved</code> (makadam, šljunak, zemlja)</td></tr>
 </table>
-<p>Praktična korist: većina puteva u OpenStreetMap-u nema upisano ograničenje brzine, pa model može da ga proceni.</p>
-<p>Klasifikacija je binarna zato što GBT klasifikator u MLlib-u podržava samo dve klase.</p>
+<p>Praktična korist: mnogi seoski i planinski putevi nemaju upisanu podlogu. Procena pomaže da se vidi koliki deo mreže u brdovitim krajevima nije asfaltiran, što je važno za pristup selima zimi i za hitne službe.</p>
 <h2>2. Podaci</h2>
-<p>Koristi se isti Geofabrik ekstrakt za Srbiju kao u Projektu 1. Za mašinsko učenje potrebni su dodatni atributi puteva, pa ovaj projekat iz istog ekstrakta izdvaja sopstvenu tabelu.</p>
+<p>Koriste se isti Geofabrik ekstrakti za Srbiju i Crnu Goru kao u Projektu 1. Za mašinsko učenje potrebni su atributi puteva, pa ovaj projekat iz istih ekstrakata izdvaja sopstvenu tabelu.</p>
 <table><tr><th>Podatak</th><th>Vrednost</th></tr>
-<tr><td>Linije sa oznakom <code>highway</code></td><td>625.304</td></tr>
-<tr><td>Linije sa oznakom <code>maxspeed</code></td><td>93.097</td></tr>
+<tr><td>Linije sa oznakom <code>surface</code>, Srbija</td><td>299.522</td></tr>
+<tr><td>Linije sa oznakom <code>surface</code>, Crna Gora</td><td>29.242</td></tr>
+<tr><td>Asfaltirane podloge, Srbija (<code>asphalt</code>, <code>paving_stones</code>, <code>concrete</code>, <code>paved</code>, ...)</td><td>oko 204.000</td></tr>
+<tr><td>Neasfaltirane podloge, Srbija (<code>unpaved</code>, <code>gravel</code>, <code>ground</code>, <code>dirt</code>, ...)</td><td>oko 94.000</td></tr>
 </table>
-<p>Stanje na dan 30. novembar 2026. (taginfo.geofabrik.de). Koriste se samo putevi za motorna vozila, pa će broj redova biti manji; staze i pešački putevi se izbacuju.</p>
+<p>Stanje na dan 30. novembar 2026. (taginfo.geofabrik.de), računato iz 20 najčešćih vrednosti. Odnos klasa je oko 2:1, što je dovoljno uravnoteženo. Retke i nejasne vrednosti (npr. <code>wood</code>, <code>metal</code>) se izbacuju.</p>
 <h3>2.1 Atributi (features)</h3>
 <table><tr><th>Grupa</th><th>Atributi</th></tr>
+<tr><td>Tip puta</td><td><code>highway</code> vrednost (npr. <code>primary</code>, <code>residential</code>, <code>track</code>)</td></tr>
 <tr><td>Geometrija</td><td>dužina, broj tačaka, krivudavost (dužina / vazdušna udaljenost krajeva)</td></tr>
 <tr><td>Položaj</td><td>geografska širina i dužina centra</td></tr>
-<tr><td>Oznake</td><td>broj traka, jednosmernost, podloga, osvetljenje, most, tunel</td></tr>
-<tr><td>Okruženje</td><td>broj raskrsnica na putu, gustina zgrada i objekata u ćeliji od oko 500 m</td></tr>
-<tr><td>Tip puta</td><td><code>highway</code> vrednost, <strong>samo za model brzine</strong></td></tr>
+<tr><td>Oznake</td><td>broj traka, jednosmernost, osvetljenje, most, tunel, ograničenje brzine ako postoji</td></tr>
+<tr><td>Okruženje</td><td>broj raskrsnica, gustina zgrada i objekata u ćeliji od oko 500 m, udaljenost do najbližeg naselja</td></tr>
 </table>
 <p>Vrednosti koje nedostaju dobijaju posebnu kategoriju, odnosno medijanu uz indikator da vrednost nedostaje.</p>
-<h3>2.2 Ciljne promenljive</h3>
-<ul>
-<li><strong>Brzina:</strong> numerička vrednost oznake <code>maxspeed</code>. Zakonske oznake zona (npr. <code>RS:urban</code>) pretvaraju se po istom pravilu kao u Projektu 1.</li>
-<li><strong>Glavni put:</strong> <code>motorway</code>, <code>trunk</code>, <code>primary</code>, <code>secondary</code>, <code>tertiary</code> i njihovi priključci.</li>
-<li><strong>Lokalni put:</strong> <code>residential</code>, <code>unclassified</code>, <code>living_street</code>, <code>service</code>.</li>
-</ul>
-<h3>2.3 Curenje podataka</h3>
-<p>Model za tip puta ne sme da vidi <code>highway</code>, <code>ref</code>, naziv puta ni <code>maxspeed</code>. Medijana i svi koraci pripreme računaju se samo na trening skupu.</p>
+<h3>2.2 Curenje podataka</h3>
+<p>Oznake koje direktno opisuju podlogu ne smeju biti atributi: <code>tracktype</code>, <code>smoothness</code> i sve oznake koje počinju sa <code>surface</code>. Medijana i svi koraci pripreme računaju se samo na trening skupu.</p>
 <h2>3. Podela podataka</h2>
 <table><tr><th>Skup</th><th>Sadržaj</th><th>Namena</th></tr>
-<tr><td>Trening</td><td>oko 70% Srbije bez Novog Pazara</td><td>treniranje</td></tr>
+<tr><td>Trening</td><td>oko 70% puteva Srbije i Crne Gore bez Sandžaka</td><td>treniranje</td></tr>
 <tr><td>Validacija</td><td>oko 15%</td><td>izbor hiperparametara</td></tr>
 <tr><td>Test</td><td>oko 15%</td><td>konačna ocena</td></tr>
-<tr><td>Novi Pazar</td><td>svi putevi opštine</td><td>primena modela na neviđene podatke</td></tr>
+<tr><td>Sandžak</td><td>svi putevi opština Sandžaka</td><td>primena modela na neviđene podatke</td></tr>
 </table>
-<p>Podela se radi po prostornim ćelijama, a ne po pojedinačnim putevima. Susedne deonice iste ulice su skoro jednake, pa bi nasumična podela dala nerealno dobre rezultate.</p>
+<p>Podela se radi po prostornim ćelijama, a ne po pojedinačnim putevima. Susedne deonice istog puta su skoro jednake, pa bi nasumična podela dala nerealno dobre rezultate.</p>
+<p>Putevi u Sandžaku koji imaju upisanu podlogu služe za proveru kako model radi u novom regionu. Putevi bez upisane podloge dobijaju predikciju.</p>
 <h2>4. Arhitektura</h2>
-<pre> serbia.osm.pbf --&gt; [priprema atributa] --&gt; HDFS (Parquet)
-                                               |
-                                  [train aplikacija: Spark MLlib]
-                                               |
-                                     HDFS: /models/...
-                                               |
-                                  [predict aplikacija] --&gt; CSV / JSON
-                                                              |
-                                                 grafikoni i Folium mapa</pre>
+<pre> serbia.osm.pbf + montenegro.osm.pbf --&gt; [priprema atributa] --&gt; HDFS (Parquet)
+                                                                    |
+                                                  [train aplikacija: Spark MLlib]
+                                                                    |
+                                                          HDFS: /models/...
+                                                                    |
+                                                  [predict aplikacija] --&gt; CSV / JSON
+                                                                              |
+                                                                 grafikoni i Folium mapa</pre>
 <table><tr><th>Komponenta</th><th>Zadatak</th></tr>
 <tr><td><code>prepare/</code></td><td>izdvaja puteve i računa atribute</td></tr>
 <tr><td><code>train_app/</code></td><td>treniranje, validacija, test i čuvanje modela</td></tr>
@@ -74,33 +69,33 @@ pre { background: #f5f5f5; padding: 10px; overflow-x: auto; white-space: pre; fo
 </table>
 <p>Modeli se čuvaju na HDFS kao MLlib <code>PipelineModel</code> (metapodaci u JSON, podaci u Parquet formatu), zajedno sa svim koracima pripreme.</p>
 <h2>5. Treniranje i ocena</h2>
-<p>Četiri modela: RF i GBT za brzinu, RF i GBT za tip puta. Hiperparametri koji se menjaju: broj stabala, odnosno iteracija, i dubina stabla. Neuravnoteženost klasa rešava se težinama.</p>
-<table><tr><th>Zadatak</th><th>Metrike</th><th>Referentna vrednost za poređenje</th></tr>
-<tr><td>Brzina</td><td>RMSE, MAE, R²</td><td>medijana brzine za dati tip puta</td></tr>
-<tr><td>Tip puta</td><td>tačnost, F1, AUC, matrica konfuzije</td><td>uvek češća klasa</td></tr>
+<p>Dva modela, RF i GBT. Hiperparametri koji se menjaju: broj stabala, odnosno iteracija, dubina stabla i najmanji broj primera u listu. Neuravnoteženost klasa rešava se težinama.</p>
+<table><tr><th>Metrike</th><th>Referentne vrednosti za poređenje</th></tr>
+<tr><td>tačnost, F1, AUC, matrica konfuzije</td><td>uvek češća klasa; najčešća podloga za dati tip puta</td></tr>
 </table>
-<p>Model ima smisla samo ako je bolji od referentne vrednosti. Prikazuje se i značaj atributa.</p>
+<p>Druga referentna vrednost je jaka: <code>track</code> je obično makadam, a <code>primary</code> asfalt. Model ima smisla samo ako je bolji od nje, pa se greška prikazuje i posebno po tipu puta. Najzanimljiviji su putevi tipa <code>unclassified</code>, <code>residential</code> i <code>service</code>, gde tip puta ne govori mnogo o podlozi. Prikazuje se i značaj atributa.</p>
 <h2>6. Predikcija i vizuelizacija</h2>
 <p>Parametri aplikacije za predikciju:</p>
 <ul>
-<li>model: <code>rf</code> ili <code>gbt</code>, zadatak: <code>speed</code> ili <code>class</code></li>
-<li>prostorni: opština, pravougaona oblast ili tačka i poluprečnik</li>
+<li>model: <code>rf</code> ili <code>gbt</code></li>
+<li>prostorni: opština, region, pravougaona oblast ili tačka i poluprečnik</li>
 <li>vremenski: period poslednje izmene puta u OSM-u</li>
+<li>prag verovatnoće za klasu <code>unpaved</code></li>
 </ul>
-<pre>spark-submit predict.py --task speed --model gbt \
-  --municipality "Novi Pazar" --output hdfs:///results/np_speed_gbt</pre>
-<p>Vremenski parametar govori kada je put poslednji put izmenjen na mapi, a ne kada je izgrađen.</p>
-<p>Rezultati se vizuelizuju kao: stvarna naspram predviđene brzine, raspodela grešaka, poređenje RF i GBT, i mapa Novog Pazara sa predviđenim ograničenjima za ulice koje ih nemaju.</p>
+<pre>spark-submit predict.py --model gbt --region sandzak \
+  --output hdfs:///results/sandzak_gbt</pre>
+<p>Vremenski parametar govori kada je put poslednji put izmenjen na mapi, a ne kada je izgrađen ili asfaltiran.</p>
+<p>Rezultati se vizuelizuju kao: matrica konfuzije i ROC kriva za RF i GBT, tačnost po tipu puta, procenat neasfaltiranih puteva (u kilometrima) po opštini Sandžaka, i mapa Sandžaka sa predviđenom podlogom za puteve koji je nemaju upisanu.</p>
 <h2>7. Testiranje i performanse</h2>
 <ul>
-<li>Jedinični testovi za računanje atributa i podelu podataka.</li>
+<li>Jedinični testovi za računanje atributa, mapiranje podloge u klase i podelu podataka.</li>
 <li>Provera da se sačuvan i ponovo učitan model ponaša isto.</li>
 <li>Merenje vremena treniranja i predikcije za 1, 2 i 4 Spark worker-a, za RF i GBT.</li>
 <li>Poređenje sopstvenog računara i servera u IoTMC laboratoriji, ako bude dostupan.</li>
 </ul>
 <h2>8. Plan rada</h2>
 <ol>
-<li>Izdvajanje puteva i provera koliko ih ima oznake</li>
+<li>Izdvajanje puteva i provera raspodele oznaka podloge</li>
 <li>Atributi i podela po ćelijama</li>
 <li>Referentne vrednosti</li>
 <li>RF i GBT, izbor hiperparametara, čuvanje na HDFS</li>
@@ -110,11 +105,11 @@ pre { background: #f5f5f5; padding: 10px; overflow-x: auto; white-space: pre; fo
 </ol>
 <h2>9. Rizici</h2>
 <table><tr><th>Rizik</th><th>Mera</th></tr>
-<tr><td>Oznake brzine su neravnomerno raspoređene (više na glavnim putevima)</td><td>prikazati grešku posebno po tipu puta</td></tr>
-<tr><td>Mali broj puteva u Novom Pazaru ima <code>maxspeed</code></td><td>konačna ocena na test skupu; Novi Pazar služi za primenu</td></tr>
-<tr><td>Atributi iz oznaka su često prazni</td><td>indikatori nedostajućih vrednosti i provera značaja atributa</td></tr>
+<tr><td>Podloga je češće upisana za asfaltirane puteve</td><td>prikazati rezultate po tipu puta i oprezno tumačiti procente</td></tr>
+<tr><td>Model se oslanja samo na tip puta</td><td>uporediti sa referentnom vrednošću i probati model bez tipa puta</td></tr>
+<tr><td>Mali broj puteva u Sandžaku ima upisanu podlogu</td><td>konačna ocena na test skupu; Sandžak služi za primenu</td></tr>
 <tr><td>Model ne nadmašuje referentnu vrednost</td><td>prikazati to otvoreno i analizirati razlog</td></tr>
 </table>
 <h2>10. Veza sa projektima 1 i 2</h2>
-<p>Projekat 1 analizira isti skup podataka. Predviđena ograničenja brzine mogu se ubaciti u SUMO mrežu iz Projekta 2 za puteve koji ih nemaju.</p>
+<p>Projekat 1 koristi iste ekstrakte i daje udaljenost do najbližeg naselja, koja se koristi kao atribut. Zajedno, projekti 1 i 3 opisuju koliko su sela u Sandžaku udaljena od usluga i kakvim putevima se do njih stiže.</p>
 </body></html>

@@ -1,8 +1,8 @@
-# novipazar-road-ml
+# sandzak-road-surface-ml
 
 Projekat 3 iz predmeta Sistemi za obradu i analizu velikih podataka (2025/26).
 
-Predikcija ograničenja brzine i tipa puta pomoću Spark MLlib (Random Forest i GBT), sa primenom na Novi Pazar.
+Predikcija podloge puta (asfalt ili makadam) pomoću Spark MLlib (Random Forest i GBT), sa primenom na region Sandžaka.
 
 Status: urađen je predlog dizajna, implementacija sledi.
 
